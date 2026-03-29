@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -205,24 +206,18 @@ fun FocusHorrProTheme(
                                     repeat(3) { c ->
                                         val idx = r * 3 + c
                                         val isFilled = waterGlasses[idx]
-                                        val waterScale by animateFloatAsState(if (isFilled) 1.05f else 1f)
 
-                                        // Forma geométrica de vaso (Plano arriba, muy curvo abajo)
-                                        val glassShape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
-
+                                        // El componente del vaso 3D
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(45.dp) // Un poco más altos para parecer vasos
-                                                .scale(waterScale)
-                                                .clip(glassShape)
-                                                // Si está vacío es transparente, si está lleno se pinta de cian
-                                                .background(if (isFilled) cyanGlow.copy(0.8f) else Color.Transparent)
-                                                // El borde dibuja el vaso vacío
-                                                .border(1.5.dp, if (isFilled) cyanGlow else Color.White.copy(0.3f), glassShape)
-                                                .clickable { waterGlasses[idx] = !waterGlasses[idx] },
-                                            contentAlignment = Alignment.Center
+                                                .height(60.dp) // Más alto para la perspectiva
+                                                .padding(4.dp)
+                                                .clickable { waterGlasses[idx] = !waterGlasses[idx] }
                                         ) {
+                                            Glass3D(isFilled = isFilled, cyanGlow = cyanGlow)
+
+
                                             // La gota solo aparece cuando el vaso se llena
                                             if (isFilled) Text("💧", fontSize = 16.sp)
                                         }
@@ -301,5 +296,111 @@ fun FocusHorrProTheme(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun Glass3D(isFilled: Boolean, cyanGlow: Color) {
+    val waterLevel by animateFloatAsState(
+        targetValue = if (isFilled) 1f else 0f,
+        animationSpec = tween(durationMillis = 1000, easing = LinearEasing) // Llenado más lento y pro
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+
+        // --- PARÁMETROS GEOMÉTRICOS CÓNICOS (SIGUIENDO TU IMAGEN) ---
+        // Top: Más ancho (70% del espacio)
+        val topEllipseWidth = width * 0.70f
+        val topEllipseHeight = topEllipseWidth * 0.35f // Perspectiva superior
+        val topX = (width - topEllipseWidth) / 2
+        val topY = 0f
+
+        // Bottom: Más angosto (45% del espacio)
+        val bottomEllipseWidth = width * 0.45f
+        val bottomEllipseHeight = bottomEllipseWidth * 0.30f // Perspectiva inferior más plana
+        val bottomX = (width - bottomEllipseWidth) / 2
+        val bottomY = height - bottomEllipseHeight
+
+        // --- 1. DIBUJAR EL CUERPO DEL VASO CÓNICO (CRISTAL) ---
+        val glassPath = androidx.compose.ui.graphics.Path().apply {
+            // Unimos los bordes externos de las elipses
+            moveTo(topX, topY + (topEllipseHeight / 2))
+            lineTo(bottomX, bottomY + (bottomEllipseHeight / 2))
+
+            // Curva de la elipse de abajo
+            quadraticBezierTo(
+                width / 2, bottomY + bottomEllipseHeight + (bottomEllipseHeight / 2),
+                bottomX + bottomEllipseWidth, bottomY + (bottomEllipseHeight / 2)
+            )
+
+            lineTo(topX + topEllipseWidth, topY + (topEllipseHeight / 2))
+
+            // Curva de la elipse de arriba
+            quadraticBezierTo(
+                width / 2, topY + topEllipseHeight + (topEllipseHeight / 2),
+                topX, topY + (topEllipseHeight / 2)
+            )
+        }
+
+        // Borde y fondo del cristal cónico
+        drawPath(
+            path = glassPath,
+            color = Color.White.copy(alpha = 0.1f)
+        )
+        drawPath(
+            path = glassPath,
+            color = Color.White.copy(alpha = 0.3f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+        )
+
+        // --- 2. DIBUJAR EL AGUA CÓNICA (3D) ---
+        if (waterLevel > 0f) {
+            val totalWaterHeight = height - (topEllipseHeight/2) - (bottomEllipseHeight/2)
+            val currentWaterHeight = totalWaterHeight * waterLevel
+            val waterYTop = height - (bottomEllipseHeight/2) - currentWaterHeight
+
+            // Calculamos el ancho del agua en este nivel (se ensancha al subir)
+            val currentWaterWidth = bottomEllipseWidth + ((topEllipseWidth - bottomEllipseWidth) * waterLevel)
+            val waterXTop = (width - currentWaterWidth) / 2
+            val waterXTopRight = waterXTop + currentWaterWidth
+
+            val waterPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(waterXTop, waterYTop)
+                lineTo(bottomX, bottomY + (bottomEllipseHeight / 2))
+                quadraticBezierTo(
+                    width / 2, bottomY + bottomEllipseHeight + (bottomEllipseHeight / 2),
+                    bottomX + bottomEllipseWidth, bottomY + (bottomEllipseHeight / 2)
+                )
+                lineTo(waterXTopRight, waterYTop)
+
+                // Curva superior del agua (Efecto 3D de nivel)
+                quadraticBezierTo(width / 2, waterYTop + (topEllipseHeight/2), waterXTop, waterYTop)
+            }
+
+            // Cuerpo del agua cónica con gradiente neón
+            drawPath(
+                path = waterPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(cyanGlow.copy(alpha = 0.4f), cyanGlow)
+                )
+            )
+
+            // Tapa del agua 3D (Elipse superior del agua)
+            drawOval(
+                color = cyanGlow.copy(alpha = 0.8f),
+                topLeft = androidx.compose.ui.geometry.Offset(waterXTop, waterYTop - (topEllipseHeight/4)),
+                size = androidx.compose.ui.geometry.Size(currentWaterWidth, topEllipseHeight/2)
+            )
+        }
+
+        // --- 3. BORDE SUPERIOR DEL VASO CÓNICO (PERSPECTIVA FINAL) ---
+        drawOval(
+            color = Color.White.copy(alpha = 0.4f),
+            topLeft = androidx.compose.ui.geometry.Offset(topX, topY),
+            size = androidx.compose.ui.geometry.Size(topEllipseWidth, topEllipseHeight),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+        )
     }
 }
